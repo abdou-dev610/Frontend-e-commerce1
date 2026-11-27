@@ -1,6 +1,10 @@
+import mongoose from 'mongoose';
 import Order from '../models/Order.js';
 import { sendCustomerConfirmationEmail, sendAdminNotificationEmail, sendOrderStatusUpdateEmail } from '../services/emailService.js';
 import { logAuditTrail } from '../services/auditService.js';
+import { resolveOrderItems, PricingError } from '../services/pricingService.js';
+
+const PAYMENT_METHODS = ['wave', 'orange_money', 'free_money', 'whatsapp', 'card'];
 
 // ✅ GÉNÉRATION PRO DU NUMÉRO
 const generateOrderNumber = () => {
@@ -31,12 +35,9 @@ const isValidTransition = (current, next, transitions) => {
 
 export const createOrder = async (req, res) => {
   try {
-    console.log('\n🔥🔥🔥 CREATE ORDER REQUEST 🔥🔥🔥');
-    console.log('📩 Body received:', JSON.stringify(req.body, null, 2));
-    console.log('👤 UserId:', req.userId);
-    console.log('Token Present:', !!req.headers.authorization);
-    
-    const { customerName, customerEmail, customerPhone, items, totalAmount, paymentMethod } = req.body;
+    console.log('\n🔥 CREATE ORDER REQUEST — user:', req.userId);
+
+    const { customerName, customerEmail, customerPhone, items, totalAmount: clientTotal, paymentMethod } = req.body;
 
     // Verify user is authenticated
     if (!req.userId) {
@@ -52,31 +53,26 @@ export const createOrder = async (req, res) => {
       return res.status(400).json({ message: 'customerName is required' });
     }
 
-    if (!totalAmount) {
-      console.error('❌ Missing totalAmount');
-      return res.status(400).json({ message: 'totalAmount is required' });
+    if (paymentMethod && !PAYMENT_METHODS.includes(paymentMethod)) {
+      return res.status(400).json({ message: 'Moyen de paiement invalide' });
     }
 
-    if (!Array.isArray(items) || items.length === 0) {
-      console.error('❌ Items invalid:', { isArray: Array.isArray(items), length: items?.length });
-      return res.status(400).json({ message: 'items must be a non-empty array' });
+    // 🔒 Prix, noms et total recalculés depuis le catalogue serveur :
+    // on ne fait jamais confiance aux montants envoyés par le navigateur.
+    let normalizedItems;
+    let totalAmount;
+    try {
+      ({ items: normalizedItems, totalAmount } = await resolveOrderItems(items));
+    } catch (pricingError) {
+      if (pricingError instanceof PricingError) {
+        return res.status(400).json({ message: pricingError.message });
+      }
+      throw pricingError;
     }
 
-    // Normalize item ids to string so local catalog ids (c3, l1...) and Mongo ids both work.
-    const normalizedItems = items.map((item) => {
-      const rawProductId = item.product_id || item.productId || item.id || item._id || null;
-      const normalizedProductId = rawProductId ? String(rawProductId) : null;
-
-      return {
-        ...item,
-        product_id: normalizedProductId,
-        productId: normalizedProductId,
-        image: item.image || null,
-      };
-    });
-
-    console.log('✅ Validation passed');
-    console.log('📦 Items details:', normalizedItems.map(i => ({ name: i.name, qty: i.quantity, price: i.price, product_id: i.product_id })));
+    if (clientTotal != null && Number(clientTotal) !== totalAmount) {
+      console.warn(`⚠️  Total client (${clientTotal}) ≠ total serveur (${totalAmount}) pour l'utilisateur ${req.userId} — total serveur appliqué`);
+    }
 
     // ✅ GÉNÉRER L'ORDERNUMBER ICI
     const orderNumber = generateOrderNumber();
@@ -405,32 +401,49 @@ export const cancelOrder = async (req, res) => {
 // 📢 Notifier l'admin d'une nouvelle commande payée
 export const notifyAdminNewOrder = async (req, res) => {
   try {
-    const { orderId, orderNumber, customerName, customerEmail, customerPhone, totalAmount, items, transactionId } = req.body;
+    // 🔒 Seul l'identifiant de commande est lu dans la requête : toutes les
+    // données de l'email viennent de la base, pour empêcher l'envoi de
+    // contenu arbitraire depuis l'adresse de la boutique.
+    const { orderId } = req.body;
 
-    console.log('📢 Notification d\'une nouvelle commande:');
-    console.log('Order:', orderNumber);
-    console.log('Customer:', customerName, customerPhone);
-    console.log('Amount:', totalAmount);
-
-    // Valider les données requises
-    if (!orderNumber || !customerName) {
-      return res.status(400).json({ 
-        message: 'Missing required fields',
-        required: ['orderNumber', 'customerName']
-      });
+    if (!orderId || !mongoose.Types.ObjectId.isValid(orderId)) {
+      return res.status(400).json({ message: 'orderId invalide' });
     }
 
-    // Envoyer les emails de notification
+    const order = await Order.findById(orderId);
+    if (!order) {
+      return res.status(404).json({ message: 'Order not found' });
+    }
+
+    if (!req.isAdmin && order.userId.toString() !== req.userId.toString()) {
+      return res.status(403).json({ message: 'Unauthorized' });
+    }
+
+    // Une seule notification par commande (évite le spam par rappels répétés).
+    // Mise à jour atomique pour éviter les doubles envois simultanés.
+    const claimed = await Order.findOneAndUpdate(
+      { _id: order._id, adminNotifiedAt: null },
+      { $set: { adminNotifiedAt: new Date() } },
+      { new: true }
+    );
+    if (!claimed) {
+      return res.json({ success: true, message: 'Already notified', alreadyNotified: true });
+    }
+
+    console.log(`📢 Notification nouvelle commande ${order.orderNumber}`);
+
     const emailData = {
-      orderId,
-      orderNumber,
-      customerName,
-      customerEmail,
-      customerPhone,
-      totalAmount,
-      items: items || [],
-      transactionId
+      orderId: order._id.toString(),
+      orderNumber: order.orderNumber,
+      customerName: order.customerName,
+      customerEmail: order.customerEmail,
+      customerPhone: order.customerPhone,
+      totalAmount: order.totalAmount,
+      items: order.items || [],
+      transactionId: order.transactionId,
+      paymentMethod: order.paymentMethod
     };
+    const customerEmail = order.customerEmail;
 
     let customerEmailSent = false;
     let adminEmailSent = false;

@@ -11,6 +11,51 @@ const generateSignature = (data) => {
     .digest('hex');
 };
 
+const sha256 = (value) => crypto.createHash('sha256').update(String(value)).digest('hex');
+
+// Comparaison en temps constant pour éviter les attaques par mesure de temps
+const safeEqual = (a, b) => {
+  if (typeof a !== 'string' || typeof b !== 'string') return false;
+  const bufA = Buffer.from(a.toLowerCase());
+  const bufB = Buffer.from(b.toLowerCase());
+  return bufA.length === bufB.length && crypto.timingSafeEqual(bufA, bufB);
+};
+
+export const isMockTransaction = (transactionId) =>
+  !transactionId || transactionId.startsWith('MOCK-') || transactionId.startsWith('FALLBACK-');
+
+/**
+ * Vérifie qu'une notification (IPN) vient bien de PayTech.
+ * PayTech envoie soit `hmac_compute` = HMAC-SHA256("item_price|ref_command|API_KEY", API_SECRET),
+ * soit `api_key_sha256` / `api_secret_sha256` = SHA256 des clés du marchand.
+ * Sans clés configurées, aucune notification n'est acceptée.
+ */
+export const verifyWebhookSignature = (body = {}) => {
+  const apiKey = process.env.PAYTECH_API_KEY;
+  const apiSecret = process.env.PAYTECH_API_SECRET;
+
+  if (!apiKey || !apiSecret) {
+    return { valid: false, reason: 'PayTech non configuré (PAYTECH_API_KEY / PAYTECH_API_SECRET manquants)' };
+  }
+
+  if (body.hmac_compute) {
+    const price = body.final_item_price ?? body.item_price;
+    const message = `${price}|${body.ref_command}|${apiKey}`;
+    const expected = crypto.createHmac('sha256', apiSecret).update(message).digest('hex');
+    return safeEqual(String(body.hmac_compute), expected)
+      ? { valid: true }
+      : { valid: false, reason: 'HMAC invalide' };
+  }
+
+  if (body.api_key_sha256 && body.api_secret_sha256) {
+    const ok = safeEqual(String(body.api_key_sha256), sha256(apiKey)) &&
+               safeEqual(String(body.api_secret_sha256), sha256(apiSecret));
+    return ok ? { valid: true } : { valid: false, reason: 'Clés SHA256 invalides' };
+  }
+
+  return { valid: false, reason: 'Signature absente' };
+};
+
 export const paytechService = {
   // Créer une demande de paiement
   createPaymentRequest: async (order) => {
@@ -151,10 +196,11 @@ export const paytechService = {
   // Vérifier le statut d'un paiement
   checkPaymentStatus: async (transactionId) => {
     try {
-      // ✅ MODE TEST
-      if (transactionId.startsWith('MOCK-')) {
+      // MODE SIMULATION : aucun argent n'a été encaissé, le paiement reste
+      // en attente jusqu'à validation manuelle par l'admin.
+      if (isMockTransaction(transactionId)) {
         return {
-          status: 'completed',
+          status: 'pending',
           transaction_id: transactionId
         };
       }

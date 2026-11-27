@@ -62,16 +62,11 @@ const PaymentSuccess = () => {
         try {
           const notifyResponse = await fetch(`${import.meta.env.VITE_API_URL || "/api"}/orders/notify-admin`, {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              orderId: orderId,
-              orderNumber: orderData.orderNumber,
-              customerName: orderData.customerName,
-              customerEmail: orderData.customerEmail,
-              customerPhone: orderData.customerPhone,
-              totalAmount: orderData.totalAmount,
-              transactionId: transactionId
-            })
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({ orderId })
           });
           console.log("📧 Notification envoyée:", notifyResponse.ok);
         } catch (err) {

@@ -83,6 +83,10 @@ const orderSchema = new mongoose.Schema({
     type: String,
     default: null
   },
+  adminNotifiedAt: {
+    type: Date,
+    default: null
+  },
   archived: {
     type: Boolean,
     default: false

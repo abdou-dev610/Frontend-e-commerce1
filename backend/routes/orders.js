@@ -12,8 +12,9 @@ import { verifyToken, verifyAdmin } from '../middleware/auth.js';
 
 const router = express.Router();
 
-// Notification route (pas d'auth requise - appelée après paiement) ⚠️ DOIT ÊTRE AVANT les routes avec :id
-router.post('/notify-admin', notifyAdminNewOrder);
+// Notification admin après paiement — réservée au propriétaire de la commande
+// ⚠️ DOIT ÊTRE AVANT les routes avec :id
+router.post('/notify-admin', verifyToken, notifyAdminNewOrder);
 
 // User & Admin routes
 router.post('/', verifyToken, createOrder);

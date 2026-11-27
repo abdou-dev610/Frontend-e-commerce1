@@ -1,5 +1,12 @@
+import mongoose from 'mongoose';
 import Order from '../models/Order.js';
-import { paytechService } from '../services/paytechService.js';
+import { paytechService, verifyWebhookSignature, isMockTransaction } from '../services/paytechService.js';
+
+// Correspondance des événements PayTech (type_event) vers nos statuts
+const PAYTECH_EVENT_STATUS = {
+  sale_complete: 'completed',
+  sale_canceled: 'failed',
+};
 import { sendCustomerConfirmationEmail, sendAdminNotificationEmail } from '../services/emailService.js';
 
 export const initiatePayment = async (req, res) => {
@@ -26,6 +33,10 @@ export const initiatePayment = async (req, res) => {
     }
 
     console.log('✅ User authorized');
+
+    if (order.paymentStatus === 'completed' || order.orderStatus === 'cancelled') {
+      return res.status(409).json({ message: 'Cette commande ne peut plus être payée' });
+    }
 
     // Update order with payment info and description if provided
     order.paymentMethod = paymentMethod;
@@ -70,9 +81,18 @@ export const checkPaymentStatus = async (req, res) => {
   try {
     const { orderId } = req.body;
 
+    if (!orderId || !mongoose.Types.ObjectId.isValid(orderId)) {
+      return res.status(400).json({ message: 'orderId invalide' });
+    }
+
     const order = await Order.findById(orderId);
     if (!order) {
       return res.status(404).json({ message: 'Order not found' });
+    }
+
+    // 🔒 Seul le propriétaire de la commande (ou un admin) peut la consulter
+    if (!req.isAdmin && order.userId.toString() !== req.userId.toString()) {
+      return res.status(403).json({ message: 'Unauthorized' });
     }
 
     if (!order.transactionId) {
@@ -82,8 +102,13 @@ export const checkPaymentStatus = async (req, res) => {
     // Vérifier le statut auprès de PayTech
     const paymentStatus = await paytechService.checkPaymentStatus(order.transactionId);
 
-    // Mettre à jour le statut de la commande si le paiement est complété
-    if (paymentStatus.status === 'completed') {
+    // Mettre à jour la commande uniquement sur confirmation réelle de PayTech
+    // (jamais pour une transaction simulée) et sans revenir sur un état final.
+    if (
+      paymentStatus.status === 'completed' &&
+      !isMockTransaction(order.transactionId) &&
+      order.paymentStatus === 'pending'
+    ) {
       order.paymentStatus = 'completed';
       order.orderStatus = 'confirmed';
       await order.save();
@@ -160,31 +185,54 @@ export const refundPayment = async (req, res) => {
 
 export const handlePaymentWebhook = async (req, res) => {
   try {
-    console.log('\n🔥🔥🔥 PAYMENT WEBHOOK RECEIVED 🔥🔥🔥');
-    console.log('Webhook Body:', JSON.stringify(req.body, null, 2));
+    console.log('\n🔔 PAYMENT WEBHOOK RECEIVED from', req.ip);
 
-    const { transaction_id, status, order_id } = req.body;
+    // 🔒 1. Authentifier l'appel : sans signature PayTech valide, on refuse tout.
+    const signature = verifyWebhookSignature(req.body);
+    if (!signature.valid) {
+      console.warn('⛔ Webhook rejeté :', signature.reason);
+      return res.status(401).json({ success: false, message: 'Invalid webhook signature' });
+    }
 
-    if (!order_id) {
-      console.error('❌ Missing order_id in webhook');
+    const body = req.body;
+    const order_id = body.order_id || body.ref_command;
+    const transaction_id = body.transaction_id || body.token || null;
+    const rawStatus = body.status || PAYTECH_EVENT_STATUS[body.type_event] || body.type_event;
+    const status = rawStatus === 'success' ? 'completed' : rawStatus === 'error' ? 'failed' : rawStatus;
+
+    if (!order_id || !mongoose.Types.ObjectId.isValid(order_id)) {
+      console.error('❌ Missing or invalid order id in webhook');
       return res.status(400).json({ message: 'Missing order_id' });
     }
 
-    console.log('Looking for order:', order_id);
     const order = await Order.findById(order_id);
     if (!order) {
       console.error('❌ Order not found:', order_id);
       return res.status(404).json({ message: 'Order not found' });
     }
 
-    console.log('✅ Order found:', order._id);
-    console.log('Current payment status:', order.paymentStatus);
-    console.log('Webhook status:', status);
+    console.log(`Webhook ${order.orderNumber}: ${order.paymentStatus} → ${status}`);
+
+    // Les états finaux ne sont jamais modifiés par un webhook (rejeu, doublon…)
+    if (order.paymentStatus === 'completed' || order.paymentStatus === 'cancelled') {
+      console.log('ℹ️  Commande déjà dans un état final, webhook ignoré');
+      return res.json({ success: true, message: 'Already processed' });
+    }
 
     // Mettre à jour le statut de paiement
-    if (status === 'completed' || status === 'success') {
+    if (status === 'completed') {
+      // 🔒 2. Le montant payé doit correspondre au total calculé par le serveur
+      const paidRaw = body.final_item_price ?? body.item_price ?? body.amount;
+      const paid = Number(paidRaw);
+      const expected = order.totalAmount;
+      // La demande de paiement actuelle envoie le montant ×100 : on accepte les deux formes.
+      if (!Number.isFinite(paid) || (paid !== expected && paid !== expected * 100)) {
+        console.error(`⛔ Montant incohérent pour ${order.orderNumber} : reçu ${paidRaw}, attendu ${expected}`);
+        return res.status(400).json({ success: false, message: 'Amount mismatch' });
+      }
+
       console.log('✅ Payment completed via webhook');
-      
+
       const previousPaymentStatus = order.paymentStatus;
       const previousOrderStatus = order.orderStatus;
       
@@ -227,7 +275,7 @@ export const handlePaymentWebhook = async (req, res) => {
         console.warn('⚠️ Error sending admin email:', emailError.message);
       }
 
-    } else if (status === 'failed' || status === 'error') {
+    } else if (status === 'failed') {
       console.log('❌ Payment failed via webhook');
       order.paymentStatus = 'failed';
       order.updatedAt = new Date();
