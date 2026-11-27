@@ -268,7 +268,7 @@ const ProductDetailInline = ({ product }) => {
                     }
                   }}
                 >
-                  <img
+                  <img loading="lazy" decoding="async"
                     src={img}
                     alt={`Vue ${idx + 1}`}
                     style={{

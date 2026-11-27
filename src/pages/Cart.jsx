@@ -93,7 +93,7 @@ const Cart = () => {
                 }}
               >
                 {/* Product Image */}
-                <img
+                <img loading="lazy" decoding="async"
                   src={item.product.image}
                   alt={item.product.name}
                   style={{

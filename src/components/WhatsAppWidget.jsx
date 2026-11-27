@@ -232,7 +232,7 @@ const WhatsAppWidget = () => {
 
           {open
             ? <X size={24} color="#fff" />
-            : <img src="/images/icones/watshapp.png" alt="WhatsApp"
+            : <img decoding="async" width="42" height="42" src="/images/icones/watshapp.webp" alt="WhatsApp"
                 style={{ width: "42px", height: "42px", objectFit: "contain", filter: "drop-shadow(0 2px 6px rgba(0,0,0,0.3))" }} />
           }
 

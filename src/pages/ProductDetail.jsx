@@ -295,7 +295,7 @@ const ProductDetail = () => {
                 backgroundColor: "#f9fafb",
                 position: "relative"
               }}>
-                <img
+                <img decoding="async" fetchpriority="high"
                   src={img}
                   alt={`${product.name} - Variation ${idx + 1}`}
                   style={{

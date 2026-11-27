@@ -75,7 +75,7 @@ const Products = () => {
         paddingTop: "100px", paddingBottom: "48px",
         position: "relative", overflow: "hidden",
       }}>
-        <div style={{ position: "absolute", inset: 0, background: "url('/images/icones/Lacostes.png') center/cover no-repeat", opacity: 0.04 }} />
+        <div style={{ position: "absolute", inset: 0, background: "url('/images/icones/Lacostes.webp') center/cover no-repeat", opacity: 0.04 }} />
         <div style={{ position: "absolute", top: "-80px", right: "-80px", width: "350px", height: "350px", borderRadius: "50%", background: "radial-gradient(circle, rgba(234,88,12,0.25) 0%, transparent 70%)" }} />
         <div style={{ position: "absolute", bottom: "-60px", left: "-60px", width: "280px", height: "280px", borderRadius: "50%", background: "radial-gradient(circle, rgba(251,146,60,0.15) 0%, transparent 70%)" }} />
 

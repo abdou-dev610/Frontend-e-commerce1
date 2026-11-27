@@ -5,7 +5,7 @@ const ProductCard = ({ product }) => {
     <div className="bg-white rounded-xl shadow-md overflow-hidden hover:shadow-xl transition">
       {/* IMAGE */}
       <div className="w-full aspect-square bg-gray-100 flex items-center justify-center">
-        <img
+        <img loading="lazy" decoding="async"
           src={product.image}
           alt={product.name}
           className="max-h-full max-w-full object-contain p-3 transition-transform duration-300 hover:scale-105"

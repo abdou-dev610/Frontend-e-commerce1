@@ -2,11 +2,11 @@ import { useNavigate, Link } from "react-router-dom";
 import { ArrowRight, Sparkles } from "lucide-react";
 
 const cats = [
-  { name: "Lacostes",   image: "/images/icones/Lacostes.png",   color: "#ea580c", bgColor: "#fef3c7" },
-  { name: "Abayas",     image: "/images/icones/abayas.png",     color: "#ea580c", bgColor: "#fed7aa" },
-  { name: "Qamis",      image: "/images/icones/qamis.png",      color: "#f97316", bgColor: "#fef3c7" },
-  { name: "Pullovers",  image: "/images/icones/pullovers.png",  color: "#ea580c", bgColor: "#fed7aa" },
-  { name: "Ensembles",  image: "/images/icones/ensembles.png",  color: "#f97316", bgColor: "#fef3c7" },
+  { name: "Lacostes",   image: "/images/icones/Lacostes.webp",   color: "#ea580c", bgColor: "#fef3c7" },
+  { name: "Abayas",     image: "/images/icones/abayas.webp",     color: "#ea580c", bgColor: "#fed7aa" },
+  { name: "Qamis",      image: "/images/icones/qamis.webp",      color: "#f97316", bgColor: "#fef3c7" },
+  { name: "Pullovers",  image: "/images/icones/pullovers.webp",  color: "#ea580c", bgColor: "#fed7aa" },
+  { name: "Ensembles",  image: "/images/icones/ensembles.webp",  color: "#f97316", bgColor: "#fef3c7" },
 ];
 
 const CategoryBanner = () => {
@@ -128,7 +128,7 @@ const CategoryBanner = () => {
             }}
           >
             {/* Full-cover image */}
-            <img
+            <img loading="lazy" decoding="async"
               src={c.image}
               alt={c.name}
               style={{

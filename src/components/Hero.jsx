@@ -15,7 +15,8 @@ const Hero = () => (
           objectFit: "cover",
           objectPosition: "center"
         }}
-        loading="lazy"
+        loading="eager"
+        fetchpriority="high"
       />
       {/* Overlay Gradient for Text Readability */}
       <div style={{

@@ -246,7 +246,7 @@ const CategoryCard = ({ category, products }) => {
           backdropFilter: "blur(4px)"
         }}>
           {categoryImages.slice(0, 4).map((img, idx) => (
-            <img
+            <img loading="lazy" decoding="async"
               key={idx}
               src={img}
               alt={`Thumbnail ${idx + 1}`}
